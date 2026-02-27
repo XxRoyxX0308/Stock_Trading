@@ -9,1214 +9,884 @@ import warnings
 
 warnings.filterwarnings('ignore')
 
-tickers_str = open('data/tickers.txt')
-tickers = tickers_str.read().split('\n')
-tickers_str.close()
+# =============================================================================
+# Constants and Configuration
+# =============================================================================
+FONT_SIZE = 18
+SCREEN_WIDTH = 1200
+SCREEN_BORDER_LEFT = 10
+SCREEN_BORDER_TOP = 30
+SCREEN_BORDER_RIGHT = 60
+SCREEN_BORDER_BOTTOM = 30
 
-stock = 0
-stock_save   = []
-day_long = 0
-day_long_max = 0
-text = ''
-text_input_box = 0
-text_box_clicked = False
+QUOTE_SCREEN_HEIGHT = 300
+KD_SCREEN_HEIGHT = 100
+MACD_SCREEN_HEIGHT = 100
+INDICATOR_BORDER_TOP = 30
 
-start_date = '1212-12-12'
-end_date = '2121-12-12'
+TICKER_WIDTH_DEFAULT = 5
+TICKER_BORDER_X = 1
 
-font_size = 18
-wheel_times = 0
-wheel_bool = 0
+START_DATE = '1990-01-01'
+END_DATE = '2121-12-12'
 
-quote_screen_height = 300
-quote_screen_border_top = 30
+COLORS = {
+    'white': (255, 255, 255),
+    'black': (60, 60, 60),
+    'light_gray': (200, 200, 200),
+    'gray': (150, 150, 150),
+    'dark_gray': (30, 30, 30),
+    'red': (255, 0, 0),
+    'green': (0, 255, 0),
+    'dark_red': (180, 60, 60),
+    'dark_green': (60, 180, 60),
+    'light_red': (255, 180, 180),
+    'light_green': (180, 255, 180),
+    'blue': (60, 60, 180),
+    'text_blue': (0, 0, 180),
+    'text_red': (180, 0, 0),
+}
 
-KD_Day_local = 1
-KD_Day_screen_height = 100
-KD_Day_screen_border_top_original = 30
-KD_Day_screen_border_top = 0
-
-KD_Week_local = 2
-KD_Week_screen_height = 100
-KD_Week_screen_border_top_original = 30
-KD_Week_screen_border_top = 0
-
-KD_Month_local = 3
-KD_Month_screen_height = 100
-KD_Month_screen_border_top_original = 30
-KD_Month_screen_border_top = 0
-
-MACD_local = 4
-MACD_screen_height = 100
-MACD_screen_border_top_original = 30
-MACD_screen_border_top = 0
-
-screen_width = 1200
-screen_height = 0
-screen_border_left = 10
-screen_border_top = 30
-screen_border_right = 60
-screen_border_bottom = 30
-
-screen_list = [('quote', quote_screen_height)]
-
-ticker_width = 5
-ticker_border_x = 1
-
-ticker_data = pd.DataFrame()
-kd_day_data = pd.DataFrame(columns=["RSV", "K", "D"])
-kd_week_data = pd.DataFrame(columns=["RSV", "K", "D"])
-kd_month_data = pd.DataFrame(columns=["RSV", "K", "D"])
-macd_data = pd.DataFrame(columns=["EMA12", "EMA26", "DIF", "MACD"])
+PRICE_SEGMENTS = [1000000, 500000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10]
 
 
-
-def download(download_bool = 0):
-    global stock
-    global stock_save
-    global day_long
-    global day_long_max
-    global ticker_data
-
+# =============================================================================
+# Data Manager Class
+# =============================================================================
+class DataManager:
+    """Handles all data loading, downloading, and calculations."""
     
-    save_str = open('save-1.txt')
-    save = save_str.read().split('\n')
-    save_str.close()
-    stock = int(save[0])
-
-    if not glob.glob(os.path.join('data', tickers[stock])):
-        os.mkdir('data/' + tickers[stock])
+    def __init__(self, tickers_file='data/tickers-now.txt', save_file='save-1.txt'):
+        self.tickers_file = tickers_file
+        self.save_file = save_file
+        self.tickers = self._load_tickers()
+        self.stock_index = 0
+        self.ticker_data = pd.DataFrame()
+        self.kd_day_data = pd.DataFrame(columns=["RSV", "K", "D"])
+        self.kd_week_data = pd.DataFrame(columns=["RSV", "K", "D"])
+        self.kd_month_data = pd.DataFrame(columns=["RSV", "K", "D"])
+        self.macd_data = pd.DataFrame(columns=["EMA12", "EMA26", "DIF", "MACD", "OSC"])
+        self.day_long = 0
+        self.day_long_max = 0
     
-    if download_bool or not glob.glob(os.path.join('data/' + tickers[stock], tickers[stock] + '_ticker_data.csv')):
-        ticker_data = yf.download(tickers[stock], start_date, end_date, auto_adjust=False)
-        ticker_data.columns = ticker_data.columns.get_level_values(0)
-        ticker_data.to_csv('data/' + tickers[stock] + "/" + tickers[stock] + '_ticker_data.csv')
-
-    ticker_data = pd.read_csv('data/' + tickers[stock] + "/" + tickers[stock] + '_ticker_data.csv')
-
-    day_long = len(ticker_data.index)
-    day_long_max = len(ticker_data.index)
-
-
-
-def load(load_bool = 0):
-    global kd_day_data
-    global kd_week_data
-    global kd_month_data
-    global macd_data
-
-    print(tickers[stock])
-
-
-    kd_day_N = 9
+    def _load_tickers(self):
+        """Load tickers from file."""
+        try:
+            with open(self.tickers_file, 'r') as f:
+                return f.read().strip().split('\n')
+        except FileNotFoundError:
+            print(f"Tickers file not found: {self.tickers_file}")
+            return []
     
-    if not glob.glob(os.path.join('data/' + tickers[stock], tickers[stock] + '_kd_day_data.csv')):
-        kd_day_data['RSV'] = ((ticker_data['Close'] - ticker_data['Low'].rolling(kd_day_N).min()) / (ticker_data['High'].rolling(kd_day_N).max() - ticker_data['Low'].rolling(kd_day_N).min())) * 100
-        kd_day_data['RSV'] = kd_day_data['RSV'].fillna(50)
-
-        kd_day_data['K'].iloc[0] = 50
-        kd_day_data['D'].iloc[0] = 50
-        for i in range(1, len(kd_day_data.index)):
-            kd_day_data['K'].iloc[i] = (kd_day_data['K'].iloc[i - 1] * 2 / 3) + (kd_day_data['RSV'].iloc[i] * 1 / 3)
-            kd_day_data['D'].iloc[i] = (kd_day_data['D'].iloc[i - 1] * 2 / 3) + (kd_day_data['K'].iloc[i] * 1 / 3)
-
-        ##kd_day_N = 14
-        ##kd_day_M = 3
-        ##kd_day_data = pd.DataFrame(columns=["K", "D"])
-        ##
-        ##kd_day_data['K'] = ((ticker_data['Close'] - ticker_data['Low'].rolling(kd_day_N).min()) / (ticker_data['High'].rolling(kd_day_N).max() - ticker_data['Low'].rolling(kd_day_N).min())) * 100
-        ##kd_day_data['K'] = kd_day_data['K'].fillna(50)
-        ##kd_day_data['D'] = kd_day_data['K'].rolling(kd_day_M).mean()
-
-        ##kd_day_N = 14
-        ##kd_day_M = 3
-        ##kd_day_K = 7
-        ##kd_day_data = pd.DataFrame(columns=["C", "H", "L","K", "D"])
-        ##
-        ##kd_day_data['C'] = ticker_data['Close'].rolling(kd_day_K).mean()
-        ##kd_day_data['H'] = ticker_data['High'].ewm(kd_day_K).mean()
-        ##kd_day_data['L'] = ticker_data['Low'].ewm(kd_day_K).mean()
-        ##kd_day_data['K'] = ((kd_day_data['C'] - kd_day_data['L'].rolling(kd_day_N).min()) / (kd_day_data['H'].rolling(kd_day_N).max() - kd_day_data['L'].rolling(kd_day_N).min())) * 100
-        ##kd_day_data['K'] = kd_day_data['K'].fillna(50)
-        ##kd_day_data['D'] = kd_day_data['K'].rolling(kd_day_M).mean()
-
-        kd_day_data.to_csv('data/' + tickers[stock] + "/" + tickers[stock] + '_kd_day_data.csv')
-    else:   
-        kd_day_data = pd.read_csv('data/' + tickers[stock] + "/" + tickers[stock] + '_kd_day_data.csv')
-        kd_day_data = kd_day_data.drop(columns = kd_day_data.columns[0])
+    def _load_stock_index(self):
+        """Load current stock index from save file."""
+        try:
+            with open(self.save_file, 'r') as f:
+                return int(f.read().split('\n')[0])
+        except (FileNotFoundError, ValueError, IndexError):
+            return 0
+    
+    def _save_stock_index(self, index):
+        """Save stock index to file."""
+        with open(self.save_file, 'w') as f:
+            f.write(f"{index}\n")
+    
+    def _ensure_data_directory(self, ticker):
+        """Ensure data directory exists for ticker."""
+        dir_path = f'data/{ticker}'
+        if not os.path.exists(dir_path):
+            os.makedirs(dir_path)
+        return dir_path
+    
+    def _get_data_path(self, ticker, data_type):
+        """Get the file path for a specific data type."""
+        return f'data/{ticker}/{ticker}_{data_type}.csv'
+    
+    def download(self, force_download=False):
+        """Download ticker data."""
+        self.stock_index = self._load_stock_index()
         
-        if load_bool:
-            kd_day_data = kd_day_data.drop(len(kd_day_data.index) - 1)
-            for i in range(len(kd_day_data.index), len(ticker_data.index)):
-                kd_day_data.loc[len(kd_day_data.index)] = [0, 0, 0]
-                high = 0
-                low = 12121212
-                for j in range(i - kd_day_N + 1, i + 1):
-                    high = max(high, ticker_data['High'].iloc[j])
-                    low = min(low, ticker_data['Low'].iloc[j])
-
-                kd_day_data['RSV'].iloc[i] = ((ticker_data['Close'].iloc[i] - low) / (high - low)) * 100
-                kd_day_data['K'].iloc[i] = (kd_day_data['K'].iloc[i - 1] * 2 / 3) + (kd_day_data['RSV'].iloc[i] * 1 / 3)
-                kd_day_data['D'].iloc[i] = (kd_day_data['D'].iloc[i - 1] * 2 / 3) + (kd_day_data['K'].iloc[i] * 1 / 3)
-
-            kd_day_data.to_csv('data/' + tickers[stock] + "/" + tickers[stock] + '_kd_day_data.csv')
+        if not self.tickers:
+            print("No tickers available")
+            return False
         
+        if self.stock_index >= len(self.tickers):
+            self.stock_index = 0
+        
+        ticker = self.tickers[self.stock_index]
+        self._ensure_data_directory(ticker)
+        
+        data_path = self._get_data_path(ticker, 'ticker_data')
+        
+        if force_download or not os.path.exists(data_path):
+            print(f"Downloading data for {ticker}...")
+            try:
+                data = yf.download(ticker, START_DATE, END_DATE, auto_adjust=False, progress=False)
                 
-    kd_week_N = 9
-    kd_week_M = 7
-    kd_week_K_avg = 0
-    kd_week_D_avg = 0
+                if data is None or data.empty:
+                    print(f"No data returned for {ticker}")
+                    return False
+                
+                # Handle multi-level columns if present
+                if isinstance(data.columns, pd.MultiIndex):
+                    data.columns = data.columns.get_level_values(0)
+                
+                data.to_csv(data_path)
+                print(f"Downloaded and saved data for {ticker}")
+            except Exception as e:
+                print(f"Error downloading {ticker}: {e}")
+                return False
         
-    if not glob.glob(os.path.join('data/' + tickers[stock], tickers[stock] + '_kd_week_data.csv')):
-        kd_week_data['RSV'] = ((ticker_data['Close'] - ticker_data['Low'].rolling(kd_week_N * kd_week_M).min()) / (ticker_data['High'].rolling(kd_week_N * kd_week_M).max() - ticker_data['Low'].rolling(kd_week_N * kd_week_M).min())) * 100
-        kd_week_data['RSV'] = kd_week_data['RSV'].fillna(50)
-
-        for i in range(kd_week_M):
-            kd_week_data['K'].iloc[i] = 50
-            kd_week_data['D'].iloc[i] = 50
-        for i in range(kd_week_M, len(kd_week_data.index)):
-            kd_week_K_avg = 0
-            kd_week_D_avg = 0
-            for j in range(i - kd_week_M, i):
-                kd_week_K_avg += kd_week_data['K'].iloc[j]
-                kd_week_D_avg += kd_week_data['D'].iloc[j]
-            kd_week_K_avg /= kd_week_M
-            kd_week_D_avg /= kd_week_M
-            
-            kd_week_data['K'].iloc[i] = (kd_week_K_avg * 2 / 3) + (kd_week_data['RSV'].iloc[i] * 1 / 3)
-            kd_week_data['D'].iloc[i] = (kd_week_D_avg * 2 / 3) + (kd_week_data['K'].iloc[i] * 1 / 3)
-
-        kd_week_data.to_csv('data/' + tickers[stock] + "/" + tickers[stock] + '_kd_week_data.csv')
-    else:
-        kd_week_data = pd.read_csv('data/' + tickers[stock] + "/" + tickers[stock] + '_kd_week_data.csv')
-        kd_week_data = kd_week_data.drop(columns = kd_week_data.columns[0])
+        try:
+            self.ticker_data = pd.read_csv(data_path)
+            self.day_long = len(self.ticker_data.index)
+            self.day_long_max = len(self.ticker_data.index)
+            return True
+        except Exception as e:
+            print(f"Error reading ticker data: {e}")
+            return False
+    
+    def _calculate_kd(self, n_period, m_period=1):
+        """Calculate KD indicator with given parameters."""
+        kd_data = pd.DataFrame(columns=["RSV", "K", "D"])
         
-        if load_bool:
-            kd_week_data = kd_week_data.drop(len(kd_week_data.index) - 1)
-            for i in range(len(kd_week_data.index), len(ticker_data.index)):
-                kd_week_data.loc[len(kd_week_data.index)] = [0, 0, 0]
-                high = 0
-                low = 12121212
-                for j in range(i - kd_week_N * kd_week_M + 1, i + 1):
-                    high = max(high, ticker_data['High'].iloc[j])
-                    low = min(low, ticker_data['Low'].iloc[j])
-
-                kd_week_K_avg = 0
-                kd_week_D_avg = 0
-                for j in range(i - kd_week_M, i):
-                    kd_week_K_avg += kd_week_data['K'].iloc[j]
-                    kd_week_D_avg += kd_week_data['D'].iloc[j]
-                kd_week_K_avg /= kd_week_M
-                kd_week_D_avg /= kd_week_M
-
-                kd_week_data['RSV'].iloc[i] = ((ticker_data['Close'].iloc[i] - low) / (high - low)) * 100
-                kd_week_data['K'].iloc[i] = (kd_week_K_avg * 2 / 3) + (kd_week_data['RSV'].iloc[i] * 1 / 3)
-                kd_week_data['D'].iloc[i] = (kd_week_D_avg * 2 / 3) + (kd_week_data['K'].iloc[i] * 1 / 3)
-
-            kd_week_data.to_csv('data/' + tickers[stock] + "/" + tickers[stock] + '_kd_week_data.csv')
+        if len(self.ticker_data) == 0:
+            return kd_data
         
-
-    kd_month_N = 9
-    kd_month_M = 30
-    kd_month_K_avg = 0
-    kd_month_D_avg = 0
+        window = n_period * m_period
+        kd_data['RSV'] = ((self.ticker_data['Close'] - 
+                          self.ticker_data['Low'].rolling(window).min()) / 
+                         (self.ticker_data['High'].rolling(window).max() - 
+                          self.ticker_data['Low'].rolling(window).min())) * 100
+        kd_data['RSV'] = kd_data['RSV'].fillna(50)
         
-    if not glob.glob(os.path.join('data/' + tickers[stock], tickers[stock] + '_kd_month_data.csv')):
-        kd_month_data['RSV'] = ((ticker_data['Close'] - ticker_data['Low'].rolling(kd_month_N * kd_month_M).min()) / (ticker_data['High'].rolling(kd_month_N * kd_month_M).max() - ticker_data['Low'].rolling(kd_month_N * kd_month_M).min())) * 100
-        kd_month_data['RSV'] = kd_month_data['RSV'].fillna(50)
-
-        for i in range(kd_month_M):
-            kd_month_data['K'].iloc[i] = 50
-            kd_month_data['D'].iloc[i] = 50
-        for i in range(kd_month_M, len(kd_month_data.index)):
-            kd_month_K_avg = 0
-            kd_month_D_avg = 0
-            for j in range(i - kd_month_M, i):
-                kd_month_K_avg += kd_month_data['K'].iloc[j]
-                kd_month_D_avg += kd_month_data['D'].iloc[j]
-            kd_month_K_avg /= kd_month_M
-            kd_month_D_avg /= kd_month_M
-            
-            kd_month_data['K'].iloc[i] = (kd_month_K_avg * 2 / 3) + (kd_month_data['RSV'].iloc[i] * 1 / 3)
-            kd_month_data['D'].iloc[i] = (kd_month_D_avg * 2 / 3) + (kd_month_data['K'].iloc[i] * 1 / 3)
-
-        kd_month_data.to_csv('data/' + tickers[stock] + "/" + tickers[stock] + '_kd_month_data.csv')
-    else:
-        kd_month_data = pd.read_csv('data/' + tickers[stock] + "/" + tickers[stock] + '_kd_month_data.csv')
-        kd_month_data = kd_month_data.drop(columns = kd_month_data.columns[0])
+        kd_data['K'] = 50.0
+        kd_data['D'] = 50.0
         
-        if load_bool:
-            kd_month_data = kd_month_data.drop(len(kd_month_data.index) - 1)
-            for i in range(len(kd_month_data.index), len(ticker_data.index)):
-                kd_month_data.loc[len(kd_month_data.index)] = [0, 0, 0]
-                high = 0
-                low = 12121212
-                for j in range(i - kd_month_N * kd_month_M + 1, i + 1):
-                    high = max(high, ticker_data['High'].iloc[j])
-                    low = min(low, ticker_data['Low'].iloc[j])
-                    
-                kd_month_K_avg = 0
-                kd_month_D_avg = 0
-                for j in range(i - kd_month_M, i):
-                    kd_month_K_avg += kd_month_data['K'].iloc[j]
-                    kd_month_D_avg += kd_month_data['D'].iloc[j]
-                kd_month_K_avg /= kd_month_M
-                kd_month_D_avg /= kd_month_M
-
-                kd_month_data['RSV'].iloc[i] = ((ticker_data['Close'].iloc[i] - low) / (high - low)) * 100
-                kd_month_data['K'].iloc[i] = (kd_month_K_avg * 2 / 3) + (kd_month_data['RSV'].iloc[i] * 1 / 3)
-                kd_month_data['D'].iloc[i] = (kd_month_D_avg * 2 / 3) + (kd_month_data['K'].iloc[i] * 1 / 3)
-
-            kd_month_data.to_csv('data/' + tickers[stock] + "/" + tickers[stock] + '_kd_month_data.csv')
-            
-
-    if not glob.glob(os.path.join('data/' + tickers[stock], tickers[stock] + '_macd_data.csv')):
-        macd_data['EMA12'] = ticker_data['Close'].ewm(12).mean()
-        macd_data['EMA26'] = ticker_data['Close'].ewm(26).mean()
+        if m_period == 1:
+            # Standard KD calculation
+            for i in range(1, len(kd_data)):
+                kd_data.loc[kd_data.index[i], 'K'] = (kd_data['K'].iloc[i - 1] * 2 / 3) + (kd_data['RSV'].iloc[i] / 3)
+                kd_data.loc[kd_data.index[i], 'D'] = (kd_data['D'].iloc[i - 1] * 2 / 3) + (kd_data['K'].iloc[i] / 3)
+        else:
+            # Smoothed KD calculation for week/month
+            for i in range(m_period, len(kd_data)):
+                k_avg = kd_data['K'].iloc[i - m_period:i].mean()
+                d_avg = kd_data['D'].iloc[i - m_period:i].mean()
+                kd_data.loc[kd_data.index[i], 'K'] = (k_avg * 2 / 3) + (kd_data['RSV'].iloc[i] / 3)
+                kd_data.loc[kd_data.index[i], 'D'] = (d_avg * 2 / 3) + (kd_data['K'].iloc[i] / 3)
+        
+        return kd_data
+    
+    def _calculate_macd(self):
+        """Calculate MACD indicator."""
+        macd_data = pd.DataFrame()
+        
+        if len(self.ticker_data) == 0:
+            return pd.DataFrame(columns=["EMA12", "EMA26", "DIF", "MACD", "OSC"])
+        
+        macd_data['EMA12'] = self.ticker_data['Close'].ewm(span=12).mean()
+        macd_data['EMA26'] = self.ticker_data['Close'].ewm(span=26).mean()
         macd_data['DIF'] = macd_data['EMA12'] - macd_data['EMA26']
-        macd_data['MACD'] = macd_data['DIF'].ewm(9).mean()
+        macd_data['MACD'] = macd_data['DIF'].ewm(span=9).mean()
         macd_data['OSC'] = macd_data['DIF'] - macd_data['MACD']
-
-        macd_data.to_csv('data/' + tickers[stock] + "/" + tickers[stock] + '_macd_data.csv')
-    else:
-        macd_data = pd.read_csv('data/' + tickers[stock] + "/" + tickers[stock] + '_macd_data.csv')
         
-        if load_bool:
-            macd_data = pd.DataFrame(columns=["EMA12", "EMA26", "DIF", "MACD"])
-            
-            macd_data['EMA12'] = ticker_data['Close'].ewm(12).mean()
-            macd_data['EMA26'] = ticker_data['Close'].ewm(26).mean()
-            macd_data['DIF'] = macd_data['EMA12'] - macd_data['EMA26']
-            macd_data['MACD'] = macd_data['DIF'].ewm(9).mean()
-            macd_data['OSC'] = macd_data['DIF'] - macd_data['MACD']
-            
-            macd_data.to_csv('data/' + tickers[stock] + "/" + tickers[stock] + '_macd_data.csv')
-
-
-
-def kd_month_sort(a):
-    kd_month_data_sort = pd.read_csv('data/' + a + "/" + a + '_kd_month_data.csv')
-    return kd_month_data_sort['D'][len(kd_month_data_sort.index) - 1]
-    #ticker_data_sort = pd.read_csv('data/' + a + "/" + a + '_ticker_data.csv')
-    #return ticker_data_sort['Close'][len(ticker_data_sort.index) - 2] / ticker_data_sort['Close'][len(ticker_data_sort.index) - 1]
-
-
-
-def days():
-    days_data = ticker_data.reset_index()['Date']
+        return macd_data
     
-    for i in range(day_long):
-        if screen_width < (ticker_width + ticker_border_x) * (i + 1) or i + 1 == day_long:
-            break
-            
-        if int(days_data[day_long - i - 1][5:7]) != int(days_data[day_long - i - 2][5:7]):
-            pygame.draw.line(screen,
-                            (200, 200, 200),
-                            (screen_width + screen_border_left - (ticker_width + ticker_border_x) * (i + 1) + ticker_width / 2,
-                             screen_border_top),
-                            (screen_width + screen_border_left - (ticker_width + ticker_border_x) * (i + 1) + ticker_width / 2,
-                             screen_border_top + screen_height),
-                            1)
-
-            pygame.draw.line(screen,
-                            (60, 60, 60),
-                            (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1) + ticker_width / 2,
-                             screen_border_top + screen_height - 4),
-                            (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1) + ticker_width / 2,
-                             screen_border_top + screen_height + 1),
-                            3)
-            
-            if int(days_data[day_long - i - 1][5:7]) == 1:
-                screen.blit(font.render(str(days_data[day_long - i - 1][0:4]), True, (60, 60, 60)),
-                            (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1) + ticker_width / 2 - 14,
-                             screen_border_top + screen_height + 5))
-            else:
-                screen.blit(font.render(str(days_data[day_long - i - 1][5:7]), True, (60, 60, 60)),
-                            (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1) + ticker_width / 2 - 6,
-                             screen_border_top + screen_height + 5))
-
-
-    day_mouse = pygame.mouse.get_pos()
-    day_mouse_x = day_mouse[0] + (screen_border_left + screen_width - day_mouse[0]) % (ticker_width + ticker_border_x) - ticker_width / 2 - 1
-
-    if screen_border_left < day_mouse_x and day_mouse_x < screen_border_left + screen_width and day_long - int((screen_border_left + screen_width - day_mouse_x) / (ticker_width + ticker_border_x)) - 1 >= 0:
-        day_mouse_price = days_data[day_long - int((screen_border_left + screen_width - day_mouse_x) / (ticker_width + ticker_border_x)) - 1]
+    def _load_or_calculate_indicator(self, data_type, calculate_func, force_recalculate=False):
+        """Load indicator from file or calculate if not exists."""
+        ticker = self.tickers[self.stock_index]
+        data_path = self._get_data_path(ticker, data_type)
         
-        pygame.draw.line(screen,
-                         (150, 150, 150),
-                         (day_mouse_x, screen_border_top),
-                         (day_mouse_x, screen_border_top + screen_height),
-                         1)
-
-        pygame.draw.rect(screen,
-                         (60, 60, 60),
-                         (day_mouse_x - 36,
-                          screen_border_top + screen_height,
-                          72,
-                          16),
-                         0)
-
-        screen.blit(font.render(str(day_mouse_price[0:4])+"/"+str(day_mouse_price[5:7])+"/"+str(day_mouse_price[8:10]), True, (240, 240, 240)),
-                    (day_mouse_x - 30,
-                     screen_border_top + screen_height))
-
-
-
-def quote():
-    price_highest = ticker_data['High'].iloc[day_long - 1]
-    price_lowest = ticker_data['Low'].iloc[day_long - 1]
-
-    for i in range(day_long):
-        if screen_width < (ticker_width + ticker_border_x) * (i + 1):
-            break
+        if not force_recalculate and os.path.exists(data_path):
+            try:
+                data = pd.read_csv(data_path, index_col=0)
+                return data
+            except Exception as e:
+                print(f"Error reading {data_type}: {e}")
         
-        price_highest = max(price_highest, ticker_data['High'].iloc[day_long - i - 1])
-        price_lowest = min(price_lowest, ticker_data['Low'].iloc[day_long - i - 1])
-
-    price_highest = price_highest + (price_highest - price_lowest) * 0.05
-    price_lowest = price_lowest - (price_highest - price_lowest) * 0.05
+        data = calculate_func()
+        try:
+            data.to_csv(data_path)
+        except Exception as e:
+            print(f"Error saving {data_type}: {e}")
+        
+        return data
     
-    price_line = price_highest
-    price_seg = 1000000
-    price_list = [1000000, 500000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10]
-
-    for i in price_list:
-        if price_highest - price_lowest < i:
-            price_seg = int(i / 10)
+    def load(self, force_recalculate=False):
+        """Load or calculate all indicators."""
+        if len(self.ticker_data) == 0:
+            print("No ticker data available")
+            return
+        
+        print(f"Loading indicators for {self.tickers[self.stock_index]}")
+        
+        self.kd_day_data = self._load_or_calculate_indicator(
+            'kd_day_data', 
+            lambda: self._calculate_kd(9, 1),
+            force_recalculate
+        )
+        
+        self.kd_week_data = self._load_or_calculate_indicator(
+            'kd_week_data',
+            lambda: self._calculate_kd(9, 7),
+            force_recalculate
+        )
+        
+        self.kd_month_data = self._load_or_calculate_indicator(
+            'kd_month_data',
+            lambda: self._calculate_kd(9, 30),
+            force_recalculate
+        )
+        
+        self.macd_data = self._load_or_calculate_indicator(
+            'macd_data',
+            self._calculate_macd,
+            force_recalculate
+        )
     
-    price_line = math.ceil(price_line - price_highest % price_seg)
-    while price_line > price_lowest:
-        pygame.draw.line(screen,
-                        (200, 200, 200),
-                        (screen_border_left,
-                         quote_screen_border_top + quote_screen_height * (price_highest - price_line) / (price_highest - price_lowest)),
-                        (screen_border_left + screen_width,
-                         quote_screen_border_top + quote_screen_height * (price_highest - price_line) / (price_highest - price_lowest)),
-                        1)
-
-        pygame.draw.line(screen,
-                        (60, 60, 60),
-                        (screen_border_left + screen_width - 4,
-                         quote_screen_border_top + quote_screen_height * (price_highest - price_line) / (price_highest - price_lowest)),
-                        (screen_border_left + screen_width + 1,
-                         quote_screen_border_top + quote_screen_height * (price_highest - price_line) / (price_highest - price_lowest)),
-                        3)
-        
-        screen.blit(font.render(str(price_line), True, (60, 60, 60)),
-                    (screen_border_left + screen_width + 5,
-                     quote_screen_border_top + quote_screen_height * (price_highest - price_line) / (price_highest - price_lowest) - font_size / 3))
-
-        price_line -= price_seg
-        
-
-    quote_mouse = pygame.mouse.get_pos()
-    quote_mouse_x = quote_mouse[0] + (screen_border_left + screen_width - quote_mouse[0]) % (ticker_width + ticker_border_x) - ticker_width / 2 - 1
-
-    if screen_border_left < quote_mouse_x and quote_mouse_x < screen_border_left + screen_width:
-        quote_mouse_price = ticker_data['Close'].iloc[day_long - int((screen_border_left + screen_width - quote_mouse_x) / (ticker_width + ticker_border_x)) - 1]
-        
-        pygame.draw.line(screen,
-                         (150, 150, 150),
-                         (screen_border_left, quote_screen_border_top + quote_screen_height * (price_highest - quote_mouse_price) / (price_highest - price_lowest)),
-                         (screen_border_left + screen_width, quote_screen_border_top + quote_screen_height * (price_highest - quote_mouse_price) / (price_highest - price_lowest)),
-                         1)
-
-        pygame.draw.rect(screen,
-                         (60, 60, 60),
-                         (screen_border_left + screen_width,
-                          quote_screen_border_top + quote_screen_height * (price_highest - quote_mouse_price) / (price_highest - price_lowest) - 8,
-                          50,
-                          16),
-                         0)
-
-        screen.blit(font.render(str(round(quote_mouse_price, 2)), True, (240, 240, 240)),
-                    (screen_border_left + screen_width + 5,
-                     quote_screen_border_top + quote_screen_height * (price_highest - quote_mouse_price) / (price_highest - price_lowest) - font_size / 3))
+    def next_stock(self):
+        """Move to next stock."""
+        new_index = (self.stock_index + 1) % len(self.tickers)
+        self._save_stock_index(new_index)
+        self._reset_indicators()
     
-                     
-    for i in range(day_long):
-        if screen_width < (ticker_width + ticker_border_x) * (i + 1):
-            break
-
-        pygame.draw.line(screen,
-                        (60, 60, 60),
-                        (screen_width + screen_border_left - (ticker_width + ticker_border_x) * (i + 1) + ticker_width / 2,
-                         quote_screen_border_top + quote_screen_height * (price_highest - ticker_data['High'].iloc[day_long - i - 1]) / (price_highest - price_lowest)),
-                        (screen_width + screen_border_left - (ticker_width + ticker_border_x) * (i + 1) + ticker_width / 2,
-                         quote_screen_border_top + quote_screen_height * (price_highest - ticker_data['Low'].iloc[day_long - i - 1]) / (price_highest - price_lowest)),
-                        1)
-        
-        if ticker_data['Open'].iloc[day_long - i - 1] > ticker_data['Close'].iloc[day_long - i - 1]:
-            pygame.draw.rect(screen,
-                             (0, 255, 0),
-                             (screen_width + screen_border_left - (ticker_width + ticker_border_x) * (i + 1),
-                              quote_screen_border_top + quote_screen_height * (price_highest - ticker_data['Open'].iloc[day_long - i - 1]) / (price_highest - price_lowest),
-                              ticker_width,
-                              math.ceil(quote_screen_height * (ticker_data['Open'].iloc[day_long - i - 1] - ticker_data['Close'].iloc[day_long - i - 1]) / (price_highest - price_lowest))),
-                             0)
-            pygame.draw.rect(screen,
-                             (60, 180, 60),
-                             (screen_width + screen_border_left - (ticker_width + ticker_border_x) * (i + 1),
-                              quote_screen_border_top + quote_screen_height * (price_highest - ticker_data['Open'].iloc[day_long - i - 1]) / (price_highest - price_lowest),
-                              ticker_width,
-                              math.ceil(quote_screen_height * (ticker_data['Open'].iloc[day_long - i - 1] - ticker_data['Close'].iloc[day_long - i - 1]) / (price_highest - price_lowest))),
-                             1)
-        elif ticker_data['Open'].iloc[day_long - i - 1] < ticker_data['Close'].iloc[day_long - i - 1]:
-            pygame.draw.rect(screen,
-                             (255, 0, 0),
-                             (screen_width + screen_border_left - (ticker_width + ticker_border_x) * (i + 1),
-                              quote_screen_border_top + quote_screen_height * (price_highest - ticker_data['Close'].iloc[day_long - i - 1]) / (price_highest - price_lowest),
-                              ticker_width,
-                              math.ceil(quote_screen_height * (ticker_data['Close'].iloc[day_long - i - 1] - ticker_data['Open'].iloc[day_long - i - 1]) / (price_highest - price_lowest))),
-                             0)
-            pygame.draw.rect(screen,
-                             (180, 60, 60),
-                             (screen_width + screen_border_left - (ticker_width + ticker_border_x) * (i + 1),
-                              quote_screen_border_top + quote_screen_height * (price_highest - ticker_data['Close'].iloc[day_long - i - 1]) / (price_highest - price_lowest),
-                              ticker_width,
-                              math.ceil(quote_screen_height * (ticker_data['Close'].iloc[day_long - i - 1] - ticker_data['Open'].iloc[day_long - i - 1]) / (price_highest - price_lowest))),
-                             1)
-        else:
-            pygame.draw.rect(screen,
-                             (60, 60, 60),
-                             (screen_width + screen_border_left - (ticker_width + ticker_border_x) * (i + 1),
-                              quote_screen_border_top + quote_screen_height * (price_highest - ticker_data['Close'].iloc[day_long - i - 1]) / (price_highest - price_lowest),
-                              ticker_width,
-                              1),
-                             1)
-
-
-    screen.blit(font.render("Price", True, (60, 60, 60)),
-                (screen_border_left + 6,
-                 quote_screen_border_top + 5))
-
-    if screen_border_left < quote_mouse_x and quote_mouse_x < screen_border_left + screen_width and day_long - int((screen_border_left + screen_width - quote_mouse_x) / (ticker_width + ticker_border_x)) - 1 >= 0:
-        screen.blit(font.render("Open "+str(round(ticker_data['Open'].iloc[day_long - int((screen_border_left + screen_width - quote_mouse_x) / (ticker_width + ticker_border_x)) - 1], 2)), True, (30, 30, 30)),
-                    (screen_border_left + 60,
-                     quote_screen_border_top + 5))
-
-        screen.blit(font.render("High "+str(round(ticker_data['High'].iloc[day_long - int((screen_border_left + screen_width - quote_mouse_x) / (ticker_width + ticker_border_x)) - 1], 2)), True, (30, 30, 30)),
-                    (screen_border_left + 160,
-                     quote_screen_border_top + 5))
-
-        screen.blit(font.render("Low "+str(round(ticker_data['Low'].iloc[day_long - int((screen_border_left + screen_width - quote_mouse_x) / (ticker_width + ticker_border_x)) - 1], 2)), True, (30, 30, 30)),
-                    (screen_border_left + 260,
-                     quote_screen_border_top + 5))
-
-        screen.blit(font.render("Close "+str(round(ticker_data['Close'].iloc[day_long - int((screen_border_left + screen_width - quote_mouse_x) / (ticker_width + ticker_border_x)) - 1], 2)), True, (30, 30, 30)),
-                    (screen_border_left + 360,
-                     quote_screen_border_top + 5))
-
-        screen.blit(font.render("Volume "+str(round(ticker_data['Volume'].iloc[day_long - int((screen_border_left + screen_width - quote_mouse_x) / (ticker_width + ticker_border_x)) - 1], 2)), True, (30, 30, 30)),
-                    (screen_border_left + 460,
-                     quote_screen_border_top + 5))
-
-
-
-def KD_Day():
-    kd_day_highest = 100 + 10
-    kd_day_lowest = 0 - 10
-
-    for i in range(0, kd_day_highest, 20):
-        pygame.draw.line(screen,
-                        (200, 200, 200),
-                        (screen_border_left,
-                         KD_Day_screen_border_top + KD_Day_screen_height * (kd_day_highest - i) / (kd_day_highest - kd_day_lowest)),
-                        (screen_border_left + screen_width,
-                         KD_Day_screen_border_top + KD_Day_screen_height * (kd_day_highest - i) / (kd_day_highest - kd_day_lowest)),
-                        1)
-
-        pygame.draw.line(screen,
-                        (60, 60, 60),
-                        (screen_border_left + screen_width - 4,
-                         KD_Day_screen_border_top + KD_Day_screen_height * (kd_day_highest - i) / (kd_day_highest - kd_day_lowest)),
-                        (screen_border_left + screen_width + 1,
-                         KD_Day_screen_border_top + KD_Day_screen_height * (kd_day_highest - i) / (kd_day_highest - kd_day_lowest)),
-                        3)
-        
-        screen.blit(font.render(str(i), True, (60, 60, 60)),
-                    (screen_border_left + screen_width + 5,
-                     KD_Day_screen_border_top + KD_Day_screen_height * (kd_day_highest - i) / (kd_day_highest - kd_day_lowest) - font_size / 3))
-
-
-    kd_day_mouse = pygame.mouse.get_pos()
-    kd_day_mouse_x = kd_day_mouse[0] + (screen_border_left + screen_width - kd_day_mouse[0]) % (ticker_width + ticker_border_x) - ticker_width / 2 - 1
-
-    if screen_border_left < kd_day_mouse_x and kd_day_mouse_x < screen_border_left + screen_width and  KD_Day_screen_border_top <= kd_day_mouse[1] and kd_day_mouse[1] <= KD_Day_screen_border_top + KD_Day_screen_height:
-        kd_day_mouse_price = kd_day_highest - (kd_day_mouse[1] - KD_Day_screen_border_top) * (kd_day_highest - kd_day_lowest) / KD_Day_screen_height
-        
-        pygame.draw.line(screen,
-                         (150, 150, 150),
-                         (screen_border_left, kd_day_mouse[1] - 1),
-                         (screen_border_left + screen_width, kd_day_mouse[1] - 1),
-                         1)
-
-        pygame.draw.rect(screen,
-                         (60, 60, 60),
-                         (screen_border_left + screen_width,
-                          kd_day_mouse[1] - 1 - 8,
-                          50,
-                          16),
-                         0)
-
-        screen.blit(font.render(str(round(kd_day_mouse_price, 2)), True, (240, 240, 240)),
-                    (screen_border_left + screen_width + 5,
-                     kd_day_mouse[1] - 1 - font_size / 3))
-
+    def prev_stock(self):
+        """Move to previous stock."""
+        new_index = (self.stock_index - 1) % len(self.tickers)
+        self._save_stock_index(new_index)
+        self._reset_indicators()
     
-    for i in range(day_long - 1):
-        if screen_width < (ticker_width + ticker_border_x) * (i + 2):
-            break
-        
-        pygame.draw.line(screen,
-                        (60, 60, 180),
-                        (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1) + ticker_width / 2,
-                         KD_Day_screen_border_top + KD_Day_screen_height * (kd_day_highest - kd_day_data['K'].iloc[day_long - i - 1]) / (kd_day_highest - kd_day_lowest)),
-                        (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 2) + ticker_width / 2,
-                         KD_Day_screen_border_top + KD_Day_screen_height * (kd_day_highest - kd_day_data['K'].iloc[day_long - i - 2]) / (kd_day_highest - kd_day_lowest)),
-                        1)
-
-        pygame.draw.line(screen,
-                        (180, 60, 60),
-                        (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1) + ticker_width / 2,
-                         KD_Day_screen_border_top + KD_Day_screen_height * (kd_day_highest - kd_day_data['D'].iloc[day_long - i - 1]) / (kd_day_highest - kd_day_lowest)),
-                        (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 2) + ticker_width / 2,
-                         KD_Day_screen_border_top + KD_Day_screen_height * (kd_day_highest - kd_day_data['D'].iloc[day_long - i - 2]) / (kd_day_highest - kd_day_lowest)),
-                        1)
-
-        
-    screen.blit(font.render("KD_Day", True, (60, 60, 60)),
-                (screen_border_left + 6,
-                 KD_Day_screen_border_top + 5))
-
-    if screen_border_left < kd_day_mouse_x and kd_day_mouse_x < screen_border_left + screen_width and day_long - int((screen_border_left + screen_width - kd_day_mouse_x) / (ticker_width + ticker_border_x)) - 1 >= 0:
-        screen.blit(font.render("K "+str(round(kd_day_data['K'].iloc[day_long - int((screen_border_left + screen_width - kd_day_mouse_x) / (ticker_width + ticker_border_x)) - 1], 2)), True, (0, 0, 180)),
-                    (screen_border_left + 80,
-                     KD_Day_screen_border_top + 5))
-
-        screen.blit(font.render("D "+str(round(kd_day_data['D'].iloc[day_long - int((screen_border_left + screen_width - kd_day_mouse_x) / (ticker_width + ticker_border_x)) - 1], 2)), True, (180, 0, 0)),
-                    (screen_border_left + 160,
-                     KD_Day_screen_border_top + 5))
-
-
-
-def KD_Week():
-    kd_week_highest = 100 + 10
-    kd_week_lowest = 0 - 10
-
-    for i in range(0, kd_week_highest, 20):
-        pygame.draw.line(screen,
-                        (200, 200, 200),
-                        (screen_border_left,
-                         KD_Week_screen_border_top + KD_Week_screen_height * (kd_week_highest - i) / (kd_week_highest - kd_week_lowest)),
-                        (screen_border_left + screen_width,
-                         KD_Week_screen_border_top + KD_Week_screen_height * (kd_week_highest - i) / (kd_week_highest - kd_week_lowest)),
-                        1)
-
-        pygame.draw.line(screen,
-                        (60, 60, 60),
-                        (screen_border_left + screen_width - 4,
-                         KD_Week_screen_border_top + KD_Week_screen_height * (kd_week_highest - i) / (kd_week_highest - kd_week_lowest)),
-                        (screen_border_left + screen_width + 1,
-                         KD_Week_screen_border_top + KD_Week_screen_height * (kd_week_highest - i) / (kd_week_highest - kd_week_lowest)),
-                        3)
-        
-        screen.blit(font.render(str(i), True, (60, 60, 60)),
-                    (screen_border_left + screen_width + 5,
-                     KD_Week_screen_border_top + KD_Week_screen_height * (kd_week_highest - i) / (kd_week_highest - kd_week_lowest) - font_size / 3))
-
-
-    kd_week_mouse = pygame.mouse.get_pos()
-    kd_week_mouse_x = kd_week_mouse[0] + (screen_border_left + screen_width - kd_week_mouse[0]) % (ticker_width + ticker_border_x) - ticker_width / 2 - 1
-
-    if screen_border_left < kd_week_mouse_x and kd_week_mouse_x < screen_border_left + screen_width and  KD_Week_screen_border_top <= kd_week_mouse[1] and kd_week_mouse[1] <= KD_Week_screen_border_top + KD_Week_screen_height:
-        kd_week_mouse_price = kd_week_highest - (kd_week_mouse[1] - KD_Week_screen_border_top) * (kd_week_highest - kd_week_lowest) / KD_Week_screen_height
-        
-        pygame.draw.line(screen,
-                         (150, 150, 150),
-                         (screen_border_left, kd_week_mouse[1] - 1),
-                         (screen_border_left + screen_width, kd_week_mouse[1] - 1),
-                         1)
-
-        pygame.draw.rect(screen,
-                         (60, 60, 60),
-                         (screen_border_left + screen_width,
-                          kd_week_mouse[1] - 1 - 8,
-                          50,
-                          16),
-                         0)
-
-        screen.blit(font.render(str(round(kd_week_mouse_price, 2)), True, (240, 240, 240)),
-                    (screen_border_left + screen_width + 5,
-                     kd_week_mouse[1] - 1 - font_size / 3))
-
+    def go_to_stock(self, index):
+        """Go to specific stock index."""
+        if 0 <= index < len(self.tickers):
+            self._save_stock_index(index)
+            self._reset_indicators()
     
-    for i in range(day_long - 1):
-        if screen_width < (ticker_width + ticker_border_x) * (i + 2):
-            break
-        
-        pygame.draw.line(screen,
-                        (60, 60, 180),
-                        (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1) + ticker_width / 2,
-                         KD_Week_screen_border_top + KD_Week_screen_height * (kd_week_highest - kd_week_data['K'].iloc[day_long - i - 1]) / (kd_week_highest - kd_week_lowest)),
-                        (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 2) + ticker_width / 2,
-                         KD_Week_screen_border_top + KD_Week_screen_height * (kd_week_highest - kd_week_data['K'].iloc[day_long - i - 2]) / (kd_week_highest - kd_week_lowest)),
-                        1)
-
-        pygame.draw.line(screen,
-                        (180, 60, 60),
-                        (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1) + ticker_width / 2,
-                         KD_Week_screen_border_top + KD_Week_screen_height * (kd_week_highest - kd_week_data['D'].iloc[day_long - i - 1]) / (kd_week_highest - kd_week_lowest)),
-                        (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 2) + ticker_width / 2,
-                         KD_Week_screen_border_top + KD_Week_screen_height * (kd_week_highest - kd_week_data['D'].iloc[day_long - i - 2]) / (kd_week_highest - kd_week_lowest)),
-                        1)
-
-
-    screen.blit(font.render("KD_Week", True, (60, 60, 60)),
-                (screen_border_left + 6,
-                 KD_Week_screen_border_top + 5))
-
-    if screen_border_left < kd_week_mouse_x and kd_week_mouse_x < screen_border_left + screen_width and day_long - int((screen_border_left + screen_width - kd_week_mouse_x) / (ticker_width + ticker_border_x)) - 1 >= 0:
-        screen.blit(font.render("K "+str(round(kd_week_data['K'].iloc[day_long - int((screen_border_left + screen_width - kd_week_mouse_x) / (ticker_width + ticker_border_x)) - 1], 2)), True, (0, 0, 180)),
-                    (screen_border_left + 80,
-                     KD_Week_screen_border_top + 5))
-
-        screen.blit(font.render("D "+str(round(kd_week_data['D'].iloc[day_long - int((screen_border_left + screen_width - kd_week_mouse_x) / (ticker_width + ticker_border_x)) - 1], 2)), True, (180, 0, 0)),
-                    (screen_border_left + 160,
-                     KD_Week_screen_border_top + 5))
-
-
-
-def KD_Month():
-    kd_month_highest = 100 + 10
-    kd_month_lowest = 0 - 10
-
-    for i in range(0, kd_month_highest, 20):
-        pygame.draw.line(screen,
-                        (200, 200, 200),
-                        (screen_border_left,
-                         KD_Month_screen_border_top + KD_Month_screen_height * (kd_month_highest - i) / (kd_month_highest - kd_month_lowest)),
-                        (screen_border_left + screen_width,
-                         KD_Month_screen_border_top + KD_Month_screen_height * (kd_month_highest - i) / (kd_month_highest - kd_month_lowest)),
-                        1)
-
-        pygame.draw.line(screen,
-                        (60, 60, 60),
-                        (screen_border_left + screen_width - 4,
-                         KD_Month_screen_border_top + KD_Month_screen_height * (kd_month_highest - i) / (kd_month_highest - kd_month_lowest)),
-                        (screen_border_left + screen_width + 1,
-                         KD_Month_screen_border_top + KD_Month_screen_height * (kd_month_highest - i) / (kd_month_highest - kd_month_lowest)),
-                        3)
-        
-        screen.blit(font.render(str(i), True, (60, 60, 60)),
-                    (screen_border_left + screen_width + 5,
-                     KD_Month_screen_border_top + KD_Month_screen_height * (kd_month_highest - i) / (kd_month_highest - kd_month_lowest) - font_size / 3))
-
-
-    kd_month_mouse = pygame.mouse.get_pos()
-    kd_month_mouse_x = kd_month_mouse[0] + (screen_border_left + screen_width - kd_month_mouse[0]) % (ticker_width + ticker_border_x) - ticker_width / 2 - 1
-
-    if screen_border_left < kd_month_mouse_x and kd_month_mouse_x < screen_border_left + screen_width and  KD_Month_screen_border_top <= kd_month_mouse[1] and kd_month_mouse[1] <= KD_Month_screen_border_top + KD_Month_screen_height:
-        kd_month_mouse_price = kd_month_highest - (kd_month_mouse[1] - KD_Month_screen_border_top) * (kd_month_highest - kd_month_lowest) / KD_Month_screen_height
-        
-        pygame.draw.line(screen,
-                         (150, 150, 150),
-                         (screen_border_left, kd_month_mouse[1] - 1),
-                         (screen_border_left + screen_width, kd_month_mouse[1] - 1),
-                         1)
-
-        pygame.draw.rect(screen,
-                         (60, 60, 60),
-                         (screen_border_left + screen_width,
-                          kd_month_mouse[1] - 1 - 8,
-                          50,
-                          16),
-                         0)
-
-        screen.blit(font.render(str(round(kd_month_mouse_price, 2)), True, (240, 240, 240)),
-                    (screen_border_left + screen_width + 5,
-                     kd_month_mouse[1] - 1 - font_size / 3))
-
+    def _reset_indicators(self):
+        """Reset all indicator dataframes."""
+        self.kd_day_data = pd.DataFrame(columns=["RSV", "K", "D"])
+        self.kd_week_data = pd.DataFrame(columns=["RSV", "K", "D"])
+        self.kd_month_data = pd.DataFrame(columns=["RSV", "K", "D"])
+        self.macd_data = pd.DataFrame(columns=["EMA12", "EMA26", "DIF", "MACD", "OSC"])
     
-    for i in range(day_long - 1):
-        if screen_width < (ticker_width + ticker_border_x) * (i + 2):
-            break
+    def sort_by_kd_month(self):
+        """Sort tickers by KD month D value."""
+        def get_kd_month_d(ticker):
+            try:
+                # data = pd.read_csv(self._get_data_path(ticker, 'kd_month_data'))
+                # return data['D'].iloc[-1]
+                data = pd.read_csv(self._get_data_path(ticker, 'kd_week_data'))
+                return data['K'].iloc[-1] - data['D'].iloc[-1]
+            except:
+                return 50
         
-        pygame.draw.line(screen,
-                        (60, 60, 180),
-                        (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1) + ticker_width / 2,
-                         KD_Month_screen_border_top + KD_Month_screen_height * (kd_month_highest - kd_month_data['K'].iloc[day_long - i - 1]) / (kd_month_highest - kd_month_lowest)),
-                        (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 2) + ticker_width / 2,
-                         KD_Month_screen_border_top + KD_Month_screen_height * (kd_month_highest - kd_month_data['K'].iloc[day_long - i - 2]) / (kd_month_highest - kd_month_lowest)),
-                        1)
-
-        pygame.draw.line(screen,
-                        (180, 60, 60),
-                        (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1) + ticker_width / 2,
-                         KD_Month_screen_border_top + KD_Month_screen_height * (kd_month_highest - kd_month_data['D'].iloc[day_long - i - 1]) / (kd_month_highest - kd_month_lowest)),
-                        (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 2) + ticker_width / 2,
-                         KD_Month_screen_border_top + KD_Month_screen_height * (kd_month_highest - kd_month_data['D'].iloc[day_long - i - 2]) / (kd_month_highest - kd_month_lowest)),
-                        1)
-
-
-    screen.blit(font.render("KD_Month", True, (60, 60, 60)),
-                (screen_border_left + 6,
-                 KD_Month_screen_border_top + 5))
-
-    if screen_border_left < kd_month_mouse_x and kd_month_mouse_x < screen_border_left + screen_width and day_long - int((screen_border_left + screen_width - kd_month_mouse_x) / (ticker_width + ticker_border_x)) - 1 >= 0:
-        screen.blit(font.render("K "+str(round(kd_month_data['K'].iloc[day_long - int((screen_border_left + screen_width - kd_month_mouse_x) / (ticker_width + ticker_border_x)) - 1], 2)), True, (0, 0, 180)),
-                    (screen_border_left + 80,
-                     KD_Month_screen_border_top + 5))
-
-        screen.blit(font.render("D "+str(round(kd_month_data['D'].iloc[day_long - int((screen_border_left + screen_width - kd_month_mouse_x) / (ticker_width + ticker_border_x)) - 1], 2)), True, (180, 0, 0)),
-                    (screen_border_left + 160,
-                     KD_Month_screen_border_top + 5))
-
-
-
-def MACD():
-    macd_highest = 0
-    macd_lowest = 0
-
-    for i in range(day_long):
-        if screen_width < (ticker_width + ticker_border_x) * (i + 1):
-            break
-        
-        macd_highest = max(macd_highest, macd_data['DIF'].iloc[day_long - i - 1])
-        macd_lowest = min(macd_lowest, macd_data['DIF'].iloc[day_long - i - 1])
-
-        macd_highest = max(macd_highest, macd_data['OSC'].iloc[day_long - i - 1])
-        macd_lowest = min(macd_lowest, macd_data['OSC'].iloc[day_long - i - 1])
-
-
-    for i in range(day_long - 1):
-        if screen_width < (ticker_width + ticker_border_x) * (i + 1) or day_long - i <= 0:
-            break
-
-        if macd_data['OSC'].iloc[day_long - i - 1] > macd_data['OSC'].iloc[day_long - i - 2]:
-            pygame.draw.rect(screen,
-                             (255, 180, 180),
-                             (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1),
-                              MACD_screen_border_top,
-                              ticker_width,
-                              MACD_screen_height),
-                             0)
-        elif macd_data['OSC'].iloc[day_long - i - 1] < macd_data['OSC'].iloc[day_long - i - 2]:
-            pygame.draw.rect(screen,
-                             (180, 255, 180),
-                             (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1),
-                              MACD_screen_border_top,
-                              ticker_width,
-                              MACD_screen_height),
-                             0)
-        else:
-            pygame.draw.rect(screen,
-                             (180, 180, 180),
-                             (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1),
-                              MACD_screen_border_top,
-                              ticker_width,
-                              MACD_screen_height),
-                             0)
-
-            
-    macd_highest = macd_highest + (macd_highest - macd_lowest) * 0.1
-    macd_lowest = macd_lowest - (macd_highest - macd_lowest) * 0.1
+        self.tickers.sort(key=get_kd_month_d)
+        self._save_stock_index(0)
+        self._reset_indicators()
     
-    macd_line = macd_highest
-    macd_seg = 0
-
-    if macd_highest - macd_lowest > 8:
-        macd_seg = 2
-    else:
-        macd_seg = 1
-
-    macd_line = math.ceil(macd_line - macd_highest % macd_seg)
-    while macd_line > macd_lowest:
-        pygame.draw.line(screen,
-                        (200, 200, 200),
-                        (screen_border_left,
-                         MACD_screen_border_top + MACD_screen_height * (macd_highest - macd_line) / (macd_highest - macd_lowest)),
-                        (screen_border_left + screen_width,
-                         MACD_screen_border_top + MACD_screen_height * (macd_highest - macd_line) / (macd_highest - macd_lowest)),
-                        1)
-
-        pygame.draw.line(screen,
-                        (60, 60, 60),
-                        (screen_border_left + screen_width - 4,
-                         MACD_screen_border_top + MACD_screen_height * (macd_highest - macd_line) / (macd_highest - macd_lowest)),
-                        (screen_border_left + screen_width + 1,
-                         MACD_screen_border_top + MACD_screen_height * (macd_highest - macd_line) / (macd_highest - macd_lowest)),
-                        3)
-        
-        screen.blit(font.render(str(macd_line), True, (60, 60, 60)),
-                    (screen_border_left + screen_width + 5,
-                     MACD_screen_border_top + MACD_screen_height * (macd_highest - macd_line) / (macd_highest - macd_lowest) - font_size / 3))
-
-        macd_line -= macd_seg
-
+    def save_to_favorites(self):
+        """Save current ticker to favorites file."""
+        ticker = self.tickers[self.stock_index]
+        with open('tickers-good.txt', 'a') as f:
+            f.write(f"{ticker}\n")
+        print(f"Saved {ticker} to favorites")
     
-    macd_mouse = pygame.mouse.get_pos()
-    macd_mouse_x = macd_mouse[0] + (screen_border_left + screen_width - macd_mouse[0]) % (ticker_width + ticker_border_x) - ticker_width / 2 - 1
+    @property
+    def current_ticker(self):
+        """Get current ticker symbol."""
+        if self.tickers and 0 <= self.stock_index < len(self.tickers):
+            return self.tickers[self.stock_index]
+        return ""
+
+
+# =============================================================================
+# Chart Renderer Class
+# =============================================================================
+class ChartRenderer:
+    """Handles all chart rendering."""
     
-    if screen_border_left < macd_mouse_x and macd_mouse_x < screen_border_left + screen_width and  MACD_screen_border_top <= macd_mouse[1] and macd_mouse[1] <= MACD_screen_border_top + MACD_screen_height:
-        macd_mouse_price = macd_highest - (macd_mouse[1] - MACD_screen_border_top) * (macd_highest - macd_lowest) / MACD_screen_height
-        
-        pygame.draw.line(screen,
-                         (150, 150, 150),
-                         (screen_border_left, macd_mouse[1] - 1),
-                         (screen_border_left + screen_width, macd_mouse[1] - 1),
-                         1)
-
-        pygame.draw.rect(screen,
-                         (60, 60, 60),
-                         (screen_border_left + screen_width,
-                          macd_mouse[1] - 1 - 8,
-                          50,
-                          16),
-                         0)
-
-        screen.blit(font.render(str(round(macd_mouse_price, 2)), True, (240, 240, 240)),
-                    (screen_border_left + screen_width + 5,
-                     macd_mouse[1] - 1 - font_size / 3))
-        
+    def __init__(self, screen, font, data_manager):
+        self.screen = screen
+        self.font = font
+        self.data = data_manager
+        self.ticker_width = TICKER_WIDTH_DEFAULT
     
-    for i in range(day_long - 1):
-        if screen_width < (ticker_width + ticker_border_x) * (i + 1):
-            break
-            
-        if macd_data['OSC'].iloc[day_long - i - 1] < 0:
-            pygame.draw.rect(screen,
-                             (0, 255, 0),
-                             (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1),
-                              MACD_screen_border_top + MACD_screen_height * (macd_highest - 0) / (macd_highest - macd_lowest),
-                              ticker_width,
-                              math.ceil(MACD_screen_height * - macd_data['OSC'].iloc[day_long - i - 1] / (macd_highest - macd_lowest))),
-                             0)
-            pygame.draw.rect(screen,
-                             (60, 180, 60),
-                             (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1),
-                              MACD_screen_border_top + MACD_screen_height * (macd_highest - 0) / (macd_highest - macd_lowest),
-                              ticker_width,
-                              math.ceil(MACD_screen_height * - macd_data['OSC'].iloc[day_long - i - 1] / (macd_highest - macd_lowest))),
-                             1)
-
-        elif macd_data['OSC'].iloc[day_long - i - 1] > 0:
-            pygame.draw.rect(screen,
-                             (255, 0, 0),
-                             (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1),
-                              MACD_screen_border_top + MACD_screen_height * (macd_highest - macd_data['OSC'].iloc[day_long - i - 1]) / (macd_highest - macd_lowest),
-                              ticker_width,
-                              math.ceil(MACD_screen_height * macd_data['OSC'].iloc[day_long - i - 1] / (macd_highest - macd_lowest))),
-                             0)
-            pygame.draw.rect(screen,
-                             (180, 60, 60),
-                             (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1),
-                              MACD_screen_border_top + MACD_screen_height * (macd_highest - macd_data['OSC'].iloc[day_long - i - 1]) / (macd_highest - macd_lowest),
-                              ticker_width,
-                              math.ceil(MACD_screen_height * macd_data['OSC'].iloc[day_long - i - 1] / (macd_highest - macd_lowest))),
-                             1)
-        else:
-            pygame.draw.rect(screen,
-                             (60, 60, 60),
-                             (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1),
-                              MACD_screen_border_top + MACD_screen_height * (macd_highest - 0) / (macd_highest - macd_lowest),
-                              ticker_width,
-                              1),
-                             1)
-
-        if screen_width > (ticker_width + ticker_border_x) * (i + 2):
-            pygame.draw.line(screen,
-                            (60, 60, 180),
-                            (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1) + ticker_width / 2,
-                             MACD_screen_border_top + MACD_screen_height * (macd_highest - macd_data['MACD'].iloc[day_long - i - 1]) / (macd_highest - macd_lowest)),
-                            (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 2) + ticker_width / 2,
-                             MACD_screen_border_top + MACD_screen_height * (macd_highest - macd_data['MACD'].iloc[day_long - i - 2]) / (macd_highest - macd_lowest)),
-                            1)
-
-            pygame.draw.line(screen,
-                            (180, 60, 60),
-                            (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 1) + ticker_width / 2,
-                             MACD_screen_border_top + MACD_screen_height * (macd_highest - macd_data['DIF'].iloc[day_long - i - 1]) / (macd_highest - macd_lowest)),
-                            (screen_border_left + screen_width - (ticker_width + ticker_border_x) * (i + 2) + ticker_width / 2,
-                             MACD_screen_border_top + MACD_screen_height * (macd_highest - macd_data['DIF'].iloc[day_long - i - 2]) / (macd_highest - macd_lowest)),
-                            1)
-
-
-    screen.blit(font.render("MACD", True, (60, 60, 60)),
-                (screen_border_left + 6,
-                 MACD_screen_border_top + 5))
-
-    if screen_border_left < macd_mouse_x and macd_mouse_x < screen_border_left + screen_width and day_long - int((screen_border_left + screen_width - macd_mouse_x) / (ticker_width + ticker_border_x)) - 1 >= 0:
-        screen.blit(font.render("MACD "+str(round(macd_data['MACD'].iloc[day_long - int((screen_border_left + screen_width - macd_mouse_x) / (ticker_width + ticker_border_x)) - 1], 2)), True, (0, 0, 180)),
-                    (screen_border_left + 80,
-                     MACD_screen_border_top + 5))
-
-        screen.blit(font.render("DIF "+str(round(macd_data['DIF'].iloc[day_long - int((screen_border_left + screen_width - macd_mouse_x) / (ticker_width + ticker_border_x)) - 1], 2)), True, (180, 0, 0)),
-                    (screen_border_left + 160,
-                     MACD_screen_border_top + 5))
-
-
-
-def border():
-    pygame.draw.rect(screen,
-                     (60, 60, 60),
-                     (screen_border_left, screen_border_top, screen_width, screen_height),
-                     2)
-
-    screen_height_now = 0
-    for i in screen_list:
-        screen_height_now += i[1]
-        pygame.draw.line(screen,
-                         (60, 60, 60),
-                         (screen_border_left, screen_border_top + screen_height_now - 2),
-                         (screen_border_left + screen_width - 2, screen_border_top + screen_height_now - 2),
-                         2)
-
-
-
-def draw():
-    screen.fill((255,255,255))
-    days()
-    for i in screen_list:
-        if i[0] == 'quote':
-            quote()
-        elif i[0] == 'KD_Day':
-            KD_Day()
-        elif i[0] == 'KD_Week':
-            KD_Week()
-        elif i[0] == 'KD_Month':
-            KD_Month()
-        elif i[0] == "MACD":
-            MACD()
-    border()
-
-    screen.blit(font.render(tickers[stock] + "   " + str(stock), True, (60, 60, 60)),
-                            (screen_border_left + 6,
-                             10))
-
-    global text_input_box
-    text_box_color = [60, 150]
-    text_input_box = pygame.draw.rect(screen,
-                                     (text_box_color[text_box_clicked], text_box_color[text_box_clicked], text_box_color[text_box_clicked]),
-                                     (screen_border_left + 80, screen_border_top - 22, 40, 16),
-                                     1)
-            
-    screen.blit(font.render(text, True, (60, 60, 60)),
-                            (screen_border_left + 88,
-                            screen_border_top - 20))
-            
-
-
-mouse_x = 0
-move_bool = 0
-move_value = 0
-
-screen_list.append(('KD_Day', KD_Day_screen_height))
-KD_Day_screen_border_top = KD_Day_screen_border_top_original + quote_screen_height
-screen_height = quote_screen_height + KD_Day_screen_height
-
-screen_list.append(('MACD', MACD_screen_height))
-MACD_screen_border_top = MACD_screen_border_top_original + KD_Day_screen_height + quote_screen_height
-screen_height = quote_screen_height + KD_Day_screen_height + MACD_screen_height
-
-screen_list.append(('KD_Week', KD_Week_screen_height))
-KD_Week_screen_border_top = KD_Week_screen_border_top_original + quote_screen_height + KD_Day_screen_height + MACD_screen_height
-screen_height = quote_screen_height + KD_Day_screen_height + MACD_screen_height + KD_Week_screen_height
-
-screen_list.append(('KD_Month', KD_Month_screen_height))
-KD_Month_screen_border_top = KD_Month_screen_border_top_original + quote_screen_height + KD_Day_screen_height + MACD_screen_height + KD_Week_screen_height
-screen_height = quote_screen_height + KD_Day_screen_height + MACD_screen_height + KD_Week_screen_height + KD_Month_screen_height
-
-download(0)
-load(0)
-
-pygame.init()
-pygame.display.set_caption(':}')
-pygame.font.init()
-font = pygame.font.SysFont(None, font_size)
-screen = pygame.display.set_mode((screen_border_left + screen_width + screen_border_right, screen_border_top + screen_height + screen_border_bottom))
-
-
-while True:
-    for event in pygame.event.get():
-        if event.type == pygame.QUIT:
-            pygame.quit()
-            sys.exit()
-            
-        if event.type == pygame.MOUSEBUTTONDOWN:
-            if event.button == 1:
-                text_box_clicked = True if text_input_box.collidepoint(event.pos) else False
-            elif event.button == 2:
-                move_bool = 1
-                mouse_x = event.pos[0]
-            elif event.button == 4:
-                if wheel_bool == -1:
-                    wheel_times += 1
-                ticker_width += (1.2 ** wheel_times)
-                wheel_times += 1
-                wheel_bool = 1
-            elif event.button == 5:
-                if wheel_bool == 1:
-                    wheel_times -= 1
-                ticker_width -= (1.2 ** wheel_times)
-                wheel_times -= 1
-                wheel_bool = -1
-                
-        if event.type == pygame.MOUSEBUTTONUP:
-            if event.button == 2:
-                move_bool = 0
-
-        if event.type == pygame.KEYDOWN:
-            if text_box_clicked:
-                if event.key == pygame.K_RETURN:
-                    save_str = open('save-1.txt', 'w')
-                    save_str.write(text + "\n")
-                    save_str.close()
-
-                    kd_day_data = [pd.DataFrame(columns=["RSV", "K", "D"]) for _ in range(4)]
-                    kd_week_data = [pd.DataFrame(columns=["RSV", "K", "D"]) for _ in range(4)]
-                    kd_month_data = [pd.DataFrame(columns=["RSV", "K", "D"]) for _ in range(4)]
-                    macd_data = [pd.DataFrame(columns=["EMA12", "EMA26", "DIF", "MACD"]) for _ in range(4)]
-
-                    download(0)
-                    load(0)
-
-                    text_box_clicked = False
-                    text = ''
-                elif event.key == pygame.K_BACKSPACE:
-                    text = text[:-1]
-                else:
-                    text += event.unicode
+    def _get_mouse_data_index(self, mouse_x):
+        """Convert mouse x position to data index."""
+        adjusted_x = mouse_x + (SCREEN_BORDER_LEFT + SCREEN_WIDTH - mouse_x) % (self.ticker_width + TICKER_BORDER_X) - self.ticker_width / 2 - 1
+        if SCREEN_BORDER_LEFT < adjusted_x < SCREEN_BORDER_LEFT + SCREEN_WIDTH:
+            index = self.data.day_long - int((SCREEN_BORDER_LEFT + SCREEN_WIDTH - adjusted_x) / (self.ticker_width + TICKER_BORDER_X)) - 1
+            if index >= 0:
+                return index, adjusted_x
+        return None, adjusted_x
+    
+    def _draw_horizontal_line(self, y, color=COLORS['light_gray']):
+        """Draw horizontal line across chart."""
+        pygame.draw.line(self.screen, color,
+                        (SCREEN_BORDER_LEFT, y),
+                        (SCREEN_BORDER_LEFT + SCREEN_WIDTH, y), 1)
+    
+    def _draw_axis_tick(self, y, label):
+        """Draw axis tick and label."""
+        pygame.draw.line(self.screen, COLORS['black'],
+                        (SCREEN_BORDER_LEFT + SCREEN_WIDTH - 4, y),
+                        (SCREEN_BORDER_LEFT + SCREEN_WIDTH + 1, y), 3)
+        self.screen.blit(self.font.render(str(label), True, COLORS['black']),
+                        (SCREEN_BORDER_LEFT + SCREEN_WIDTH + 5, y - FONT_SIZE / 3))
+    
+    def draw_dates(self, screen_border_top, screen_height):
+        """Draw date axis and vertical lines."""
+        if len(self.data.ticker_data) == 0:
+            return
+        
+        days_data = self.data.ticker_data.reset_index()['Date']
+        
+        for i in range(self.data.day_long):
+            if SCREEN_WIDTH < (self.ticker_width + TICKER_BORDER_X) * (i + 1) or i + 1 >= self.data.day_long:
                 break
-
-            if event.key == pygame.K_e:
-                save_str = open('save-1.txt', 'w')
-                if stock + 1 >= len(tickers):
-                    save_str.write(str(0) + "\n")
-                else:
-                    save_str.write(str(stock + 1) + "\n")
-                save_str.close()
-
-                kd_day_data = pd.DataFrame(columns=["RSV", "K", "D"])
-                kd_week_data = pd.DataFrame(columns=["RSV", "K", "D"])
-                kd_month_data = pd.DataFrame(columns=["RSV", "K", "D"])
-                macd_data = pd.DataFrame(columns=["EMA12", "EMA26", "DIF", "MACD"])
-
-                download(0)
-                load(0)
-            elif event.key == pygame.K_q:
-                save_str = open('save-1.txt', 'w')
-                if stock - 1 < 0:
-                    save_str.write(str(len(tickers) - 1) + "\n")
-                else:
-                    save_str.write(str(stock - 1) + "\n")
-                save_str.close()
-                
-                kd_day_data = pd.DataFrame(columns=["RSV", "K", "D"])
-                kd_week_data = pd.DataFrame(columns=["RSV", "K", "D"])
-                kd_month_data = pd.DataFrame(columns=["RSV", "K", "D"])
-                macd_data = pd.DataFrame(columns=["EMA12", "EMA26", "DIF", "MACD"])
-
-                download(0)
-                load(0)
-                
-            elif event.key == pygame.K_r:
-                download(1)
-                load(1)
-
-            elif event.key == pygame.K_s:
-                tickers.sort(key = kd_month_sort)
-
-                save_str = open('save-1.txt', 'w')
-                save_str.write("0" + "\n")
-                save_str.close()
-                
-                kd_day_data = pd.DataFrame(columns=["RSV", "K", "D"])
-                kd_week_data = pd.DataFrame(columns=["RSV", "K", "D"])
-                kd_month_data = pd.DataFrame(columns=["RSV", "K", "D"])
-                macd_data = pd.DataFrame(columns=["EMA12", "EMA26", "DIF", "MACD"])
-
-                download(0)
-                load(0)
-
-            elif event.key == pygame.K_o:
-                save_str = open('tickers-good.txt', 'a')
-                save_str.write(tickers[stock] + "\n")
-                save_str.close()
-                
-            elif event.key == pygame.K_1:
-                if KD_Day_local:
-                    KD_Day_local = 0
-                    screen_list.remove(('KD_Day', KD_Day_screen_height))
-                else:
-                    KD_Day_local = len(screen_list)
-                    screen_list.append(('KD_Day', KD_Day_screen_height))
-            elif event.key == pygame.K_2:
-                if KD_Week_local:
-                    KD_Week_local = 0
-                    screen_list.remove(('KD_Week', KD_Week_screen_height))
-                else:
-                    KD_Week_local = len(screen_list)
-                    screen_list.append(('KD_Week', KD_Week_screen_height))
-            elif event.key == pygame.K_3:
-                if KD_Month_local:
-                    KD_Month_local = 0
-                    screen_list.remove(('KD_Month', KD_Month_screen_height))
-                else:
-                    KD_Month_local = len(screen_list)
-                    screen_list.append(('KD_Month', KD_Month_screen_height))
-            elif event.key == pygame.K_4:
-                if MACD_local:
-                    MACD_local = 0
-                    screen_list.remove(('MACD', MACD_screen_height))
-                else:
-                    MACD_local = len(screen_list)
-                    screen_list.append(('MACD', MACD_screen_height))
-
-            elif event.key == pygame.K_UP:
-                if wheel_bool == -1:
-                    wheel_times += 1
-                ticker_width += (1.2 ** wheel_times)
-                wheel_times += 1
-                wheel_bool = 1
-            elif event.key == pygame.K_DOWN:
-                if wheel_bool == 1:
-                    wheel_times -= 1
-                ticker_width -= (1.2 ** wheel_times)
-                wheel_times -= 1
-                wheel_bool = -1
-            elif event.key == pygame.K_RIGHT:
-                day_long += 100
-                if day_long > day_long_max:
-                    day_long = day_long_max
-            elif event.key == pygame.K_LEFT:
-                day_long -= 100
-
             
-            if event.key == pygame.K_1 or event.key == pygame.K_2 or event.key == pygame.K_3 or event.key == pygame.K_4:
-                height = 0
-                for i in screen_list:
-                    if i[0] == 'KD_Day':
-                        KD_Day_screen_border_top = KD_Day_screen_border_top_original + height
-                    elif i[0] == 'KD_Week':
-                        KD_Week_screen_border_top = KD_Week_screen_border_top_original + height
-                    elif i[0] == 'KD_Month':
-                        KD_Month_screen_border_top = KD_Month_screen_border_top_original + height
-                    elif i[0] == 'MACD':
-                        MACD_screen_border_top = MACD_screen_border_top_original + height
-                    height += i[1]
-                    
-                screen_height = height
-                screen = pygame.display.set_mode((screen_border_left + screen_width + screen_border_right, screen_border_top + screen_height + screen_border_bottom), pygame.RESIZABLE)
+            current_month = str(days_data.iloc[self.data.day_long - i - 1])[5:7]
+            prev_month = str(days_data.iloc[self.data.day_long - i - 2])[5:7]
+            
+            if current_month != prev_month:
+                x = SCREEN_WIDTH + SCREEN_BORDER_LEFT - (self.ticker_width + TICKER_BORDER_X) * (i + 1) + self.ticker_width / 2
                 
+                pygame.draw.line(self.screen, COLORS['light_gray'],
+                                (x, screen_border_top), (x, screen_border_top + screen_height), 1)
+                pygame.draw.line(self.screen, COLORS['black'],
+                                (x, screen_border_top + screen_height - 4),
+                                (x, screen_border_top + screen_height + 1), 3)
                 
-    if move_bool:
-        move_value += (mouse_x - pygame.mouse.get_pos()[0]) / (ticker_width + 1)
-        day_long += int(move_value)
-        if day_long > day_long_max:
-            day_long = day_long_max
-        move_value -= int(move_value)
-        mouse_x = pygame.mouse.get_pos()[0]
+                date_str = str(days_data.iloc[self.data.day_long - i - 1])
+                if current_month == '01':
+                    label = date_str[0:4]
+                    offset = -14
+                else:
+                    label = current_month
+                    offset = -6
+                
+                self.screen.blit(self.font.render(label, True, COLORS['black']),
+                                (x + offset, screen_border_top + screen_height + 5))
+        
+        # Draw mouse crosshair for date
+        mouse_pos = pygame.mouse.get_pos()
+        index, adjusted_x = self._get_mouse_data_index(mouse_pos[0])
+        
+        if index is not None:
+            date = str(days_data.iloc[index])
+            pygame.draw.line(self.screen, COLORS['gray'],
+                            (adjusted_x, screen_border_top),
+                            (adjusted_x, screen_border_top + screen_height), 1)
+            pygame.draw.rect(self.screen, COLORS['black'],
+                            (adjusted_x - 36, screen_border_top + screen_height, 72, 16), 0)
+            self.screen.blit(self.font.render(f"{date[0:4]}/{date[5:7]}/{date[8:10]}", True, COLORS['white']),
+                            (adjusted_x - 30, screen_border_top + screen_height))
     
-    draw()
-    pygame.display.flip()
+    def draw_quote(self, border_top):
+        """Draw price chart."""
+        if len(self.data.ticker_data) == 0:
+            return
+        
+        # Calculate price range
+        price_high = self.data.ticker_data['High'].iloc[self.data.day_long - 1]
+        price_low = self.data.ticker_data['Low'].iloc[self.data.day_long - 1]
+        
+        for i in range(self.data.day_long):
+            if SCREEN_WIDTH < (self.ticker_width + TICKER_BORDER_X) * (i + 1):
+                break
+            price_high = max(price_high, self.data.ticker_data['High'].iloc[self.data.day_long - i - 1])
+            price_low = min(price_low, self.data.ticker_data['Low'].iloc[self.data.day_long - i - 1])
+        
+        margin = (price_high - price_low) * 0.05
+        price_high += margin
+        price_low -= margin
+        price_range = price_high - price_low
+        
+        if price_range == 0:
+            return
+        
+        # Draw price grid
+        price_seg = 1
+        for seg in PRICE_SEGMENTS:
+            if price_high - price_low < seg:
+                price_seg = seg // 10
+        
+        price_line = math.ceil(price_high - price_high % price_seg)
+        while price_line > price_low:
+            y = border_top + QUOTE_SCREEN_HEIGHT * (price_high - price_line) / price_range
+            self._draw_horizontal_line(y)
+            self._draw_axis_tick(y, price_line)
+            price_line -= price_seg
+        
+        # Draw mouse crosshair
+        mouse_pos = pygame.mouse.get_pos()
+        index, adjusted_x = self._get_mouse_data_index(mouse_pos[0])
+        
+        if index is not None:
+            price = self.data.ticker_data['Close'].iloc[index]
+            y = border_top + QUOTE_SCREEN_HEIGHT * (price_high - price) / price_range
+            pygame.draw.line(self.screen, COLORS['gray'],
+                            (SCREEN_BORDER_LEFT, y), (SCREEN_BORDER_LEFT + SCREEN_WIDTH, y), 1)
+            pygame.draw.rect(self.screen, COLORS['black'],
+                            (SCREEN_BORDER_LEFT + SCREEN_WIDTH, y - 8, 50, 16), 0)
+            self.screen.blit(self.font.render(f"{price:.2f}", True, COLORS['white']),
+                            (SCREEN_BORDER_LEFT + SCREEN_WIDTH + 5, y - FONT_SIZE / 3))
+        
+        # Draw candlesticks
+        for i in range(self.data.day_long):
+            if SCREEN_WIDTH < (self.ticker_width + TICKER_BORDER_X) * (i + 1):
+                break
+            
+            idx = self.data.day_long - i - 1
+            x = SCREEN_WIDTH + SCREEN_BORDER_LEFT - (self.ticker_width + TICKER_BORDER_X) * (i + 1)
+            
+            open_price = self.data.ticker_data['Open'].iloc[idx]
+            close_price = self.data.ticker_data['Close'].iloc[idx]
+            high_price = self.data.ticker_data['High'].iloc[idx]
+            low_price = self.data.ticker_data['Low'].iloc[idx]
+            
+            # Draw wick
+            pygame.draw.line(self.screen, COLORS['black'],
+                            (x + self.ticker_width / 2, border_top + QUOTE_SCREEN_HEIGHT * (price_high - high_price) / price_range),
+                            (x + self.ticker_width / 2, border_top + QUOTE_SCREEN_HEIGHT * (price_high - low_price) / price_range), 1)
+            
+            # Draw body
+            if open_price > close_price:  # Bearish
+                body_top = open_price
+                body_bottom = close_price
+                fill_color = COLORS['green']
+                border_color = COLORS['dark_green']
+            elif open_price < close_price:  # Bullish
+                body_top = close_price
+                body_bottom = open_price
+                fill_color = COLORS['red']
+                border_color = COLORS['dark_red']
+            else:
+                body_top = close_price
+                body_bottom = close_price
+                fill_color = COLORS['black']
+                border_color = COLORS['black']
+            
+            body_height = max(1, math.ceil(QUOTE_SCREEN_HEIGHT * (body_top - body_bottom) / price_range))
+            y = border_top + QUOTE_SCREEN_HEIGHT * (price_high - body_top) / price_range
+            
+            pygame.draw.rect(self.screen, fill_color, (x, y, self.ticker_width, body_height), 0)
+            if open_price != close_price:
+                pygame.draw.rect(self.screen, border_color, (x, y, self.ticker_width, body_height), 1)
+        
+        # Draw labels
+        self.screen.blit(self.font.render("Price", True, COLORS['black']),
+                        (SCREEN_BORDER_LEFT + 6, border_top + 5))
+        
+        if index is not None:
+            labels = [
+                (f"Open {self.data.ticker_data['Open'].iloc[index]:.2f}", 60),
+                (f"High {self.data.ticker_data['High'].iloc[index]:.2f}", 160),
+                (f"Low {self.data.ticker_data['Low'].iloc[index]:.2f}", 260),
+                (f"Close {self.data.ticker_data['Close'].iloc[index]:.2f}", 360),
+                (f"Volume {self.data.ticker_data['Volume'].iloc[index]:.0f}", 460),
+            ]
+            for label, offset in labels:
+                self.screen.blit(self.font.render(label, True, COLORS['dark_gray']),
+                                (SCREEN_BORDER_LEFT + offset, border_top + 5))
+    
+    def draw_kd(self, border_top, height, kd_data, title):
+        """Draw KD indicator chart."""
+        if len(kd_data) == 0:
+            return
+        
+        kd_high = 110
+        kd_low = -10
+        kd_range = kd_high - kd_low
+        
+        # Draw grid
+        for i in range(0, 101, 20):
+            y = border_top + height * (kd_high - i) / kd_range
+            self._draw_horizontal_line(y)
+            self._draw_axis_tick(y, i)
+        
+        # Draw mouse crosshair
+        mouse_pos = pygame.mouse.get_pos()
+        index, adjusted_x = self._get_mouse_data_index(mouse_pos[0])
+        
+        if border_top <= mouse_pos[1] <= border_top + height and SCREEN_BORDER_LEFT < adjusted_x < SCREEN_BORDER_LEFT + SCREEN_WIDTH:
+            value = kd_high - (mouse_pos[1] - border_top) * kd_range / height
+            pygame.draw.line(self.screen, COLORS['gray'],
+                            (SCREEN_BORDER_LEFT, mouse_pos[1]), (SCREEN_BORDER_LEFT + SCREEN_WIDTH, mouse_pos[1]), 1)
+            pygame.draw.rect(self.screen, COLORS['black'],
+                            (SCREEN_BORDER_LEFT + SCREEN_WIDTH, mouse_pos[1] - 8, 50, 16), 0)
+            self.screen.blit(self.font.render(f"{value:.2f}", True, COLORS['white']),
+                            (SCREEN_BORDER_LEFT + SCREEN_WIDTH + 5, mouse_pos[1] - FONT_SIZE / 3))
+        
+        # Draw K and D lines
+        for i in range(self.data.day_long - 1):
+            if SCREEN_WIDTH < (self.ticker_width + TICKER_BORDER_X) * (i + 2):
+                break
+            
+            idx1 = self.data.day_long - i - 1
+            idx2 = self.data.day_long - i - 2
+            
+            x1 = SCREEN_BORDER_LEFT + SCREEN_WIDTH - (self.ticker_width + TICKER_BORDER_X) * (i + 1) + self.ticker_width / 2
+            x2 = SCREEN_BORDER_LEFT + SCREEN_WIDTH - (self.ticker_width + TICKER_BORDER_X) * (i + 2) + self.ticker_width / 2
+            
+            # K line (blue)
+            y1 = border_top + height * (kd_high - kd_data['K'].iloc[idx1]) / kd_range
+            y2 = border_top + height * (kd_high - kd_data['K'].iloc[idx2]) / kd_range
+            pygame.draw.line(self.screen, COLORS['blue'], (x1, y1), (x2, y2), 1)
+            
+            # D line (red)
+            y1 = border_top + height * (kd_high - kd_data['D'].iloc[idx1]) / kd_range
+            y2 = border_top + height * (kd_high - kd_data['D'].iloc[idx2]) / kd_range
+            pygame.draw.line(self.screen, COLORS['dark_red'], (x1, y1), (x2, y2), 1)
+        
+        # Draw labels
+        self.screen.blit(self.font.render(title, True, COLORS['black']),
+                        (SCREEN_BORDER_LEFT + 6, border_top + 5))
+        
+        if index is not None and index < len(kd_data):
+            self.screen.blit(self.font.render(f"K {kd_data['K'].iloc[index]:.2f}", True, COLORS['text_blue']),
+                            (SCREEN_BORDER_LEFT + 80, border_top + 5))
+            self.screen.blit(self.font.render(f"D {kd_data['D'].iloc[index]:.2f}", True, COLORS['text_red']),
+                            (SCREEN_BORDER_LEFT + 160, border_top + 5))
+    
+    def draw_macd(self, border_top, height):
+        """Draw MACD indicator chart."""
+        if len(self.data.macd_data) == 0:
+            return
+        
+        # Calculate range
+        macd_high = 0
+        macd_low = 0
+        
+        for i in range(self.data.day_long):
+            if SCREEN_WIDTH < (self.ticker_width + TICKER_BORDER_X) * (i + 1):
+                break
+            idx = self.data.day_long - i - 1
+            macd_high = max(macd_high, self.data.macd_data['DIF'].iloc[idx], self.data.macd_data['OSC'].iloc[idx])
+            macd_low = min(macd_low, self.data.macd_data['DIF'].iloc[idx], self.data.macd_data['OSC'].iloc[idx])
+        
+        # Draw background colors based on OSC trend
+        for i in range(self.data.day_long - 1):
+            if SCREEN_WIDTH < (self.ticker_width + TICKER_BORDER_X) * (i + 1):
+                break
+            
+            idx1 = self.data.day_long - i - 1
+            idx2 = self.data.day_long - i - 2
+            x = SCREEN_BORDER_LEFT + SCREEN_WIDTH - (self.ticker_width + TICKER_BORDER_X) * (i + 1)
+            
+            if self.data.macd_data['OSC'].iloc[idx1] > self.data.macd_data['OSC'].iloc[idx2]:
+                color = COLORS['light_red']
+            elif self.data.macd_data['OSC'].iloc[idx1] < self.data.macd_data['OSC'].iloc[idx2]:
+                color = COLORS['light_green']
+            else:
+                color = (180, 180, 180)
+            
+            pygame.draw.rect(self.screen, color, (x, border_top, self.ticker_width, height), 0)
+        
+        margin = (macd_high - macd_low) * 0.1
+        macd_high += margin
+        macd_low -= margin
+        macd_range = macd_high - macd_low
+        
+        if macd_range == 0:
+            return
+        
+        # Draw grid
+        macd_seg = 2 if macd_high - macd_low > 8 else 1
+        macd_line = math.ceil(macd_high - macd_high % macd_seg)
+        while macd_line > macd_low:
+            y = border_top + height * (macd_high - macd_line) / macd_range
+            self._draw_horizontal_line(y)
+            self._draw_axis_tick(y, macd_line)
+            macd_line -= macd_seg
+        
+        # Draw mouse crosshair
+        mouse_pos = pygame.mouse.get_pos()
+        index, adjusted_x = self._get_mouse_data_index(mouse_pos[0])
+        
+        if border_top <= mouse_pos[1] <= border_top + height and SCREEN_BORDER_LEFT < adjusted_x < SCREEN_BORDER_LEFT + SCREEN_WIDTH:
+            value = macd_high - (mouse_pos[1] - border_top) * macd_range / height
+            pygame.draw.line(self.screen, COLORS['gray'],
+                            (SCREEN_BORDER_LEFT, mouse_pos[1]), (SCREEN_BORDER_LEFT + SCREEN_WIDTH, mouse_pos[1]), 1)
+            pygame.draw.rect(self.screen, COLORS['black'],
+                            (SCREEN_BORDER_LEFT + SCREEN_WIDTH, mouse_pos[1] - 8, 50, 16), 0)
+            self.screen.blit(self.font.render(f"{value:.2f}", True, COLORS['white']),
+                            (SCREEN_BORDER_LEFT + SCREEN_WIDTH + 5, mouse_pos[1] - FONT_SIZE / 3))
+        
+        # Draw OSC bars and lines
+        zero_y = border_top + height * macd_high / macd_range
+        
+        for i in range(self.data.day_long - 1):
+            if SCREEN_WIDTH < (self.ticker_width + TICKER_BORDER_X) * (i + 1):
+                break
+            
+            idx = self.data.day_long - i - 1
+            x = SCREEN_BORDER_LEFT + SCREEN_WIDTH - (self.ticker_width + TICKER_BORDER_X) * (i + 1)
+            osc = self.data.macd_data['OSC'].iloc[idx]
+            
+            if osc < 0:
+                bar_height = max(1, math.ceil(height * -osc / macd_range))
+                pygame.draw.rect(self.screen, COLORS['green'], (x, zero_y, self.ticker_width, bar_height), 0)
+                pygame.draw.rect(self.screen, COLORS['dark_green'], (x, zero_y, self.ticker_width, bar_height), 1)
+            elif osc > 0:
+                bar_height = max(1, math.ceil(height * osc / macd_range))
+                y = border_top + height * (macd_high - osc) / macd_range
+                pygame.draw.rect(self.screen, COLORS['red'], (x, y, self.ticker_width, bar_height), 0)
+                pygame.draw.rect(self.screen, COLORS['dark_red'], (x, y, self.ticker_width, bar_height), 1)
+            
+            # Draw MACD and DIF lines
+            if SCREEN_WIDTH > (self.ticker_width + TICKER_BORDER_X) * (i + 2):
+                idx2 = self.data.day_long - i - 2
+                x1 = x + self.ticker_width / 2
+                x2 = SCREEN_BORDER_LEFT + SCREEN_WIDTH - (self.ticker_width + TICKER_BORDER_X) * (i + 2) + self.ticker_width / 2
+                
+                y1 = border_top + height * (macd_high - self.data.macd_data['MACD'].iloc[idx]) / macd_range
+                y2 = border_top + height * (macd_high - self.data.macd_data['MACD'].iloc[idx2]) / macd_range
+                pygame.draw.line(self.screen, COLORS['blue'], (x1, y1), (x2, y2), 1)
+                
+                y1 = border_top + height * (macd_high - self.data.macd_data['DIF'].iloc[idx]) / macd_range
+                y2 = border_top + height * (macd_high - self.data.macd_data['DIF'].iloc[idx2]) / macd_range
+                pygame.draw.line(self.screen, COLORS['dark_red'], (x1, y1), (x2, y2), 1)
+        
+        # Draw labels
+        self.screen.blit(self.font.render("MACD", True, COLORS['black']),
+                        (SCREEN_BORDER_LEFT + 6, border_top + 5))
+        
+        if index is not None and index < len(self.data.macd_data):
+            self.screen.blit(self.font.render(f"MACD {self.data.macd_data['MACD'].iloc[index]:.2f}", True, COLORS['text_blue']),
+                            (SCREEN_BORDER_LEFT + 80, border_top + 5))
+            self.screen.blit(self.font.render(f"DIF {self.data.macd_data['DIF'].iloc[index]:.2f}", True, COLORS['text_red']),
+                            (SCREEN_BORDER_LEFT + 180, border_top + 5))
+
+
+# =============================================================================
+# Main Application Class
+# =============================================================================
+class StockTradingApp:
+    """Main application class."""
+    
+    def __init__(self):
+        self.data = DataManager()
+        self.screen_list = []
+        self.screen_height = 0
+        self.wheel_times = 0
+        self.wheel_direction = 0
+        self.text = ''
+        self.text_box_clicked = False
+        self.text_input_box = None
+        self.move_bool = False
+        self.move_value = 0
+        self.mouse_x = 0
+        
+        # Indicator visibility
+        self.show_kd_day = True
+        self.show_kd_week = True
+        self.show_kd_month = True
+        self.show_macd = True
+        
+        self._init_pygame()
+        self._setup_screen_list()
+        self._load_data()
+    
+    def _init_pygame(self):
+        """Initialize pygame."""
+        pygame.init()
+        pygame.display.set_caption('Stock Trading Viewer')
+        pygame.font.init()
+        self.font = pygame.font.SysFont(None, FONT_SIZE)
+    
+    def _setup_screen_list(self):
+        """Setup initial screen list."""
+        self.screen_list = [
+            ('quote', QUOTE_SCREEN_HEIGHT),
+            ('KD_Day', KD_SCREEN_HEIGHT),
+            ('MACD', MACD_SCREEN_HEIGHT),
+            ('KD_Week', KD_SCREEN_HEIGHT),
+            ('KD_Month', KD_SCREEN_HEIGHT),
+        ]
+        self._update_screen_height()
+    
+    def _update_screen_height(self):
+        """Update total screen height based on visible panels."""
+        self.screen_height = sum(item[1] for item in self.screen_list)
+        self.screen = pygame.display.set_mode(
+            (SCREEN_BORDER_LEFT + SCREEN_WIDTH + SCREEN_BORDER_RIGHT,
+             SCREEN_BORDER_TOP + self.screen_height + SCREEN_BORDER_BOTTOM),
+            pygame.RESIZABLE
+        )
+        self.renderer = ChartRenderer(self.screen, self.font, self.data)
+    
+    def _load_data(self):
+        """Load stock data."""
+        if self.data.download():
+            self.data.load()
+    
+    def _toggle_indicator(self, name, height, show_attr):
+        """Toggle visibility of an indicator."""
+        current = getattr(self, show_attr)
+        if current:
+            setattr(self, show_attr, False)
+            self.screen_list = [(n, h) for n, h in self.screen_list if n != name]
+        else:
+            setattr(self, show_attr, True)
+            self.screen_list.append((name, height))
+        self._update_screen_height()
+    
+    def _handle_key_event(self, event):
+        """Handle keyboard events."""
+        if self.text_box_clicked:
+            if event.key == pygame.K_RETURN:
+                try:
+                    index = int(self.text)
+                    self.data.go_to_stock(index)
+                    self._load_data()
+                except ValueError:
+                    pass
+                self.text_box_clicked = False
+                self.text = ''
+            elif event.key == pygame.K_BACKSPACE:
+                self.text = self.text[:-1]
+            else:
+                self.text += event.unicode
+            return
+        
+        if event.key == pygame.K_e:
+            self.data.next_stock()
+            self._load_data()
+        elif event.key == pygame.K_q:
+            self.data.prev_stock()
+            self._load_data()
+        elif event.key == pygame.K_r:
+            self.data.download(force_download=True)
+            self.data.load(force_recalculate=True)
+        elif event.key == pygame.K_s:
+            self.data.sort_by_kd_month()
+            self._load_data()
+        elif event.key == pygame.K_o:
+            self.data.save_to_favorites()
+        elif event.key == pygame.K_1:
+            self._toggle_indicator('KD_Day', KD_SCREEN_HEIGHT, 'show_kd_day')
+        elif event.key == pygame.K_2:
+            self._toggle_indicator('KD_Week', KD_SCREEN_HEIGHT, 'show_kd_week')
+        elif event.key == pygame.K_3:
+            self._toggle_indicator('KD_Month', KD_SCREEN_HEIGHT, 'show_kd_month')
+        elif event.key == pygame.K_4:
+            self._toggle_indicator('MACD', MACD_SCREEN_HEIGHT, 'show_macd')
+        elif event.key == pygame.K_UP:
+            self._zoom_in()
+        elif event.key == pygame.K_DOWN:
+            self._zoom_out()
+        elif event.key == pygame.K_RIGHT:
+            self.data.day_long = min(self.data.day_long + 100, self.data.day_long_max)
+        elif event.key == pygame.K_LEFT:
+            self.data.day_long = max(1, self.data.day_long - 100)
+    
+    def _zoom_in(self):
+        """Zoom in on chart."""
+        if self.wheel_direction == -1:
+            self.wheel_times += 1
+        self.renderer.ticker_width += (1.2 ** self.wheel_times)
+        self.wheel_times += 1
+        self.wheel_direction = 1
+    
+    def _zoom_out(self):
+        """Zoom out on chart."""
+        if self.wheel_direction == 1:
+            self.wheel_times -= 1
+        self.renderer.ticker_width -= (1.2 ** self.wheel_times)
+        self.wheel_times -= 1
+        self.wheel_direction = -1
+    
+    def _draw(self):
+        """Draw all components."""
+        self.screen.fill(COLORS['white'])
+        
+        current_top = SCREEN_BORDER_TOP
+        total_height = sum(item[1] for item in self.screen_list)
+        
+        # Draw date axis
+        self.renderer.draw_dates(SCREEN_BORDER_TOP, total_height)
+        
+        # Draw each panel
+        for name, height in self.screen_list:
+            if name == 'quote':
+                self.renderer.draw_quote(current_top)
+            elif name == 'KD_Day':
+                self.renderer.draw_kd(current_top, height, self.data.kd_day_data, "KD_Day")
+            elif name == 'KD_Week':
+                self.renderer.draw_kd(current_top, height, self.data.kd_week_data, "KD_Week")
+            elif name == 'KD_Month':
+                self.renderer.draw_kd(current_top, height, self.data.kd_month_data, "KD_Month")
+            elif name == 'MACD':
+                self.renderer.draw_macd(current_top, height)
+            current_top += height
+        
+        # Draw border
+        pygame.draw.rect(self.screen, COLORS['black'],
+                        (SCREEN_BORDER_LEFT, SCREEN_BORDER_TOP, SCREEN_WIDTH, self.screen_height), 2)
+        
+        # Draw panel separators
+        current_top = SCREEN_BORDER_TOP
+        for _, height in self.screen_list[:-1]:
+            current_top += height
+            pygame.draw.line(self.screen, COLORS['black'],
+                            (SCREEN_BORDER_LEFT, current_top),
+                            (SCREEN_BORDER_LEFT + SCREEN_WIDTH - 2, current_top), 2)
+        
+        # Draw header
+        self.screen.blit(self.font.render(f"{self.data.current_ticker}   {self.data.stock_index}", True, COLORS['black']),
+                        (SCREEN_BORDER_LEFT + 6, 10))
+        
+        # Draw text input box
+        box_color = COLORS['gray'] if self.text_box_clicked else COLORS['black']
+        self.text_input_box = pygame.draw.rect(self.screen, box_color,
+                                               (SCREEN_BORDER_LEFT + 80, SCREEN_BORDER_TOP - 22, 40, 16), 1)
+        self.screen.blit(self.font.render(self.text, True, COLORS['black']),
+                        (SCREEN_BORDER_LEFT + 88, SCREEN_BORDER_TOP - 20))
+    
+    def run(self):
+        """Main application loop."""
+        while True:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    pygame.quit()
+                    sys.exit()
+                
+                if event.type == pygame.MOUSEBUTTONDOWN:
+                    if event.button == 1:
+                        self.text_box_clicked = self.text_input_box and self.text_input_box.collidepoint(event.pos)
+                    elif event.button == 2:
+                        self.move_bool = True
+                        self.mouse_x = event.pos[0]
+                    elif event.button == 4:
+                        self._zoom_in()
+                    elif event.button == 5:
+                        self._zoom_out()
+                
+                if event.type == pygame.MOUSEBUTTONUP:
+                    if event.button == 2:
+                        self.move_bool = False
+                
+                if event.type == pygame.KEYDOWN:
+                    self._handle_key_event(event)
+            
+            # Handle mouse drag
+            if self.move_bool:
+                current_x = pygame.mouse.get_pos()[0]
+                self.move_value += (self.mouse_x - current_x) / (self.renderer.ticker_width + 1)
+                self.data.day_long = min(self.data.day_long + int(self.move_value), self.data.day_long_max)
+                self.data.day_long = max(1, self.data.day_long)
+                self.move_value -= int(self.move_value)
+                self.mouse_x = current_x
+            
+            self._draw()
+            pygame.display.flip()
+
+
+# =============================================================================
+# Entry Point
+# =============================================================================
+if __name__ == '__main__':
+    app = StockTradingApp()
+    app.run()
